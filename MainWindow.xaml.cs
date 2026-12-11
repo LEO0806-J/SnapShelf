@@ -1,7 +1,5 @@
-using System.Collections.Specialized;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -32,6 +30,8 @@ public partial class MainWindow : Window
     private bool _isDraggingOut;
     private bool _isCapturing;
     private bool _hiddenForSystemSnip;
+    private bool _clipboardListenerRegistered;
+    private bool _hotKeyRegistered;
     private DateTime _idleSince = DateTime.UtcNow;
 
     private bool _isAnimating;
@@ -52,10 +52,10 @@ public partial class MainWindow : Window
         ShotItemsControl.ItemsSource = _store.Items;
         _store.Items.CollectionChanged += (_, _) => UpdateCounts();
 
-        _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
+        _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
         _pollTimer.Tick += PollTimer_Tick;
 
-        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.2) };
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.6) };
         _toastTimer.Tick += (_, _) =>
         {
             _toastTimer.Stop();
@@ -75,8 +75,8 @@ public partial class MainWindow : Window
         _hwndSource?.AddHook(WndProc);
 
         NativeMethods.ConfigureShelfWindow(hwnd);
-        NativeMethods.AddClipboardFormatListener(hwnd);
-        NativeMethods.RegisterHotKey(
+        _clipboardListenerRegistered = NativeMethods.AddClipboardFormatListener(hwnd);
+        _hotKeyRegistered = NativeMethods.RegisterHotKey(
             hwnd,
             HotKeyCaptureId,
             NativeMethods.MOD_CONTROL | NativeMethods.MOD_SHIFT | NativeMethods.MOD_NOREPEAT,
@@ -98,7 +98,24 @@ public partial class MainWindow : Window
             SlideIn();
         }
 
+        ReportRegistrationWarnings();
         _pollTimer.Start();
+    }
+
+    private void ReportRegistrationWarnings()
+    {
+        var warnings = new List<string>();
+        if (!_clipboardListenerRegistered)
+            warnings.Add("剪贴板监听注册失败，可能无法自动收集 PrtSc 截图");
+        if (!_hotKeyRegistered)
+            warnings.Add("快捷键 Ctrl+Shift+A 已被其他软件占用，可改用按钮或托盘触发框选");
+
+        if (warnings.Count > 0)
+        {
+            string msg = string.Join("；", warnings);
+            ShowToast(msg);
+            App.Instance?.ShowBalloonNotice("SnapShelf 提示", msg);
+        }
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)
@@ -107,8 +124,10 @@ public partial class MainWindow : Window
         _pollTimer.Stop();
         if (_hwndSource != null)
         {
-            NativeMethods.RemoveClipboardFormatListener(_hwndSource.Handle);
-            NativeMethods.UnregisterHotKey(_hwndSource.Handle, HotKeyCaptureId);
+            if (_clipboardListenerRegistered)
+                NativeMethods.RemoveClipboardFormatListener(_hwndSource.Handle);
+            if (_hotKeyRegistered)
+                NativeMethods.UnregisterHotKey(_hwndSource.Handle, HotKeyCaptureId);
             _hwndSource.RemoveHook(WndProc);
         }
         _store.Clear();
@@ -118,7 +137,7 @@ public partial class MainWindow : Window
     {
         if (msg == NativeMethods.WM_CLIPBOARDUPDATE && ClipboardToggle.IsChecked == true && !_isCapturing)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Background, TryCaptureFromClipboard);
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, () => _ = TryCaptureFromClipboardAsync());
         }
         else if (msg == NativeMethods.WM_HOTKEY && wParam.ToInt32() == HotKeyCaptureId)
         {
@@ -129,30 +148,35 @@ public partial class MainWindow : Window
         return IntPtr.Zero;
     }
 
-    private void TryCaptureFromClipboard()
+    private async Task TryCaptureFromClipboardAsync()
     {
+        BitmapSource? img = null;
         try
         {
             if (!System.Windows.Clipboard.ContainsImage())
                 return;
 
-            var img = System.Windows.Clipboard.GetImage();
-            var added = img != null ? _store.AddBitmap(img, checkSuppressed: true) : null;
-            if (added != null)
-            {
-                _hiddenForSystemSnip = false;
-                OnNewShotAdded(added);
-            }
+            img = System.Windows.Clipboard.GetImage();
         }
         catch
         {
-            // Ignore transient clipboard lock
+            return;
+        }
+
+        if (img == null)
+            return;
+
+        var added = await _store.AddBitmapAsync(img, checkSuppressed: true);
+        if (added != null)
+        {
+            _hiddenForSystemSnip = false;
+            OnNewShotAdded(added);
         }
     }
 
-    public void TriggerRegionCapture()
+    public async void TriggerRegionCapture()
     {
-        if (_isCapturing)
+        if (_isCapturing || _isDraggingOut)
             return;
 
         _isCapturing = true;
@@ -162,17 +186,17 @@ public partial class MainWindow : Window
 
         try
         {
-            Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
-            Thread.Sleep(110);
+            await Task.Delay(110);
 
-            var overlay = new CaptureOverlayWindow();
-            if (overlay.ShowDialog() == true && overlay.CapturedBitmap != null)
+            var captured = await CaptureOverlayWindow.CaptureAcrossMonitorsAsync();
+            if (captured != null)
             {
-                var added = _store.AddBitmap(overlay.CapturedBitmap);
+                var added = await _store.AddBitmapAsync(captured);
                 if (added != null)
                 {
-                    _store.LastSuppressedHash = added.ContentHash;
-                    TrySetClipboardImage(overlay.CapturedBitmap);
+                    if (TrySetClipboardImage(captured))
+                        _store.LastSuppressedHash = added.ContentHash;
+
                     OnNewShotAdded(added);
                     return;
                 }
@@ -196,6 +220,9 @@ public partial class MainWindow : Window
 
     public void ToggleExpanded()
     {
+        if (_isCapturing || _isDraggingOut)
+            return;
+
         if (_state == ShelfState.Visible)
             SlideOut(ShelfState.Dismissed);
         else
@@ -204,6 +231,9 @@ public partial class MainWindow : Window
 
     public void ClearAllShots()
     {
+        if (_isCapturing || _isDraggingOut)
+            return;
+
         _store.Clear();
         ShowToast("已清空全部截图");
     }
@@ -309,27 +339,31 @@ public partial class MainWindow : Window
         if (_isCapturing || _isDraggingOut)
             return;
 
-        // Automatically hide while Windows Snipping Tool (PrtSc) is active so it never blocks the view
-        bool snippingNow = NativeMethods.IsSystemSnippingActive();
-        if (snippingNow)
+        // Only inspect foreground process while the shelf is visible (or temporarily hidden for snipping)
+        if (_state == ShelfState.Visible || _hiddenForSystemSnip)
         {
-            if (_state == ShelfState.Visible && Visibility == Visibility.Visible)
+            bool snippingNow = NativeMethods.IsSystemSnippingActive();
+            if (snippingNow)
             {
-                StopSlideAnimation();
-                Visibility = Visibility.Hidden;
-                _hiddenForSystemSnip = true;
+                if (_state == ShelfState.Visible && Visibility == Visibility.Visible)
+                {
+                    StopSlideAnimation();
+                    Visibility = Visibility.Hidden;
+                    _hiddenForSystemSnip = true;
+                }
+                return;
             }
-            return;
+
+            if (_hiddenForSystemSnip)
+            {
+                _hiddenForSystemSnip = false;
+                if (_state == ShelfState.Visible && Visibility != Visibility.Visible)
+                    SlideIn();
+            }
         }
 
-        if (_hiddenForSystemSnip)
-        {
-            _hiddenForSystemSnip = false;
-            if (_state == ShelfState.Visible && Visibility != Visibility.Visible)
-            {
-                SlideIn();
-            }
-        }
+        if (_state == ShelfState.Dismissed || _isAnimating)
+            return;
 
         if (!NativeMethods.GetCursorPos(out var pt))
             return;
@@ -339,14 +373,14 @@ public partial class MainWindow : Window
         double cursorY = pt.Y / dpi.DpiScaleY;
         var workArea = SystemParameters.WorkArea;
 
-        if (_state == ShelfState.AutoHidden && !_isAnimating)
+        if (_state == ShelfState.AutoHidden)
         {
             bool atRightEdge = cursorX >= workArea.Right - 4 && cursorX <= workArea.Right + 2 &&
                                cursorY >= workArea.Top && cursorY <= workArea.Bottom;
             if (atRightEdge)
                 SlideIn();
         }
-        else if (_state == ShelfState.Visible && !_isAnimating)
+        else if (_state == ShelfState.Visible)
         {
             if (PinToggle.IsChecked == true)
             {
@@ -397,6 +431,9 @@ public partial class MainWindow : Window
     private void DeleteButton_Click(object sender, RoutedEventArgs e)
     {
         e.Handled = true;
+        if (_isDraggingOut)
+            return;
+
         if (sender is FrameworkElement { Tag: ShotItem item })
         {
             _store.RemoveItem(item);
@@ -432,6 +469,7 @@ public partial class MainWindow : Window
             return;
 
         _isDraggingOut = true;
+        _store.ActiveDragFilePath = item.FilePath;
         try
         {
             var data = new System.Windows.DataObject();
@@ -445,6 +483,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _store.ActiveDragFilePath = null;
             _isDraggingOut = false;
             _idleSince = DateTime.UtcNow;
         }
@@ -460,16 +499,29 @@ public partial class MainWindow : Window
 
         if (_store.LoadFullImage(item) is { } fullBmp)
         {
-            _store.LastSuppressedHash = item.ContentHash;
-            TrySetClipboardImage(fullBmp);
-            ShowToast($"已复制 #{item.Index} 到剪贴板");
+            if (TrySetClipboardImage(fullBmp))
+            {
+                _store.LastSuppressedHash = item.ContentHash;
+                ShowToast($"已复制 #{item.Index} 到剪贴板");
+            }
+            else
+            {
+                ShowToast("剪贴板正被占用，请重试");
+            }
         }
     }
 
-    private static void TrySetClipboardImage(BitmapSource bmp)
+    private static bool TrySetClipboardImage(BitmapSource bmp)
     {
-        try { System.Windows.Clipboard.SetImage(bmp); }
-        catch { /* Ignore transient clipboard lock */ }
+        try
+        {
+            System.Windows.Clipboard.SetImage(bmp);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject

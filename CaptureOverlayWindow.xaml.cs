@@ -4,49 +4,115 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
 
 namespace SnapShelf;
 
 public partial class CaptureOverlayWindow : Window
 {
+    private readonly Rectangle _physicalBounds;
     private readonly BitmapSource _screenBitmap;
+    private readonly Action<BitmapSource?> _onCompleted;
     private bool _isDragging;
+    private bool _finished;
     private System.Windows.Point _startPoint;
     private Rect _selectionRect;
 
-    public BitmapSource? CapturedBitmap { get; private set; }
-
-    public CaptureOverlayWindow()
+    public CaptureOverlayWindow(Rectangle physicalBounds, BitmapSource screenBitmap, bool showHint, Action<BitmapSource?> onCompleted)
     {
         InitializeComponent();
 
-        _screenBitmap = CaptureVirtualScreen();
-        ScreenImage.Source = _screenBitmap;
+        _physicalBounds = physicalBounds;
+        _screenBitmap = screenBitmap;
+        _onCompleted = onCompleted;
 
-        Left = SystemParameters.VirtualScreenLeft;
-        Top = SystemParameters.VirtualScreenTop;
-        Width = SystemParameters.VirtualScreenWidth;
-        Height = SystemParameters.VirtualScreenHeight;
+        ScreenImage.Source = _screenBitmap;
+        HintBanner.Visibility = showHint ? Visibility.Visible : Visibility.Collapsed;
+
+        SourceInitialized += (_, _) =>
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            NativeMethods.PositionWindowPhysical(
+                hwnd,
+                _physicalBounds.Left,
+                _physicalBounds.Top,
+                _physicalBounds.Width,
+                _physicalBounds.Height);
+        };
 
         Loaded += (_, _) =>
         {
             FullRectGeom.Rect = new Rect(0, 0, RootCanvas.ActualWidth, RootCanvas.ActualHeight);
 
-            // Center hint banner on primary monitor
-            double primaryCenterX = (SystemParameters.PrimaryScreenWidth / 2.0) - SystemParameters.VirtualScreenLeft;
-            HintBanner.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-            Canvas.SetLeft(HintBanner, primaryCenterX - HintBanner.DesiredSize.Width / 2.0);
-            Canvas.SetTop(HintBanner, 28 - SystemParameters.VirtualScreenTop);
+            if (HintBanner.Visibility == Visibility.Visible)
+            {
+                HintBanner.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+                Canvas.SetLeft(HintBanner, (RootCanvas.ActualWidth - HintBanner.DesiredSize.Width) / 2.0);
+                Canvas.SetTop(HintBanner, 28);
+            }
+        };
 
-            Activate();
-            Focus();
+        SizeChanged += (_, _) =>
+        {
+            FullRectGeom.Rect = new Rect(0, 0, RootCanvas.ActualWidth, RootCanvas.ActualHeight);
         };
     }
 
-    private static BitmapSource CaptureVirtualScreen()
+    /// <summary>
+    /// Captures each monitor at its own native physical resolution and Per-Monitor DPI,
+    /// avoiding stretching or coordinate drift on mixed-DPI multi-monitor setups.
+    /// </summary>
+    public static Task<BitmapSource?> CaptureAcrossMonitorsAsync()
     {
-        var bounds = System.Windows.Forms.SystemInformation.VirtualScreen;
+        var tcs = new TaskCompletionSource<BitmapSource?>();
+        var overlays = new List<CaptureOverlayWindow>();
+        bool completed = false;
+
+        void Finish(BitmapSource? result)
+        {
+            if (completed)
+                return;
+            completed = true;
+
+            foreach (var win in overlays)
+            {
+                win._finished = true;
+                win.Close();
+            }
+
+            tcs.TrySetResult(result);
+        }
+
+        var screens = Forms.Screen.AllScreens;
+        foreach (var screen in screens)
+        {
+            var bmp = CaptureMonitor(screen.Bounds);
+            var win = new CaptureOverlayWindow(screen.Bounds, bmp, screen.Primary, Finish);
+            win.Closed += (_, _) =>
+            {
+                if (!completed)
+                    Finish(null);
+            };
+            overlays.Add(win);
+        }
+
+        foreach (var win in overlays)
+        {
+            win.Show();
+        }
+
+        var primaryWin = overlays.FirstOrDefault(w => w.HintBanner.Visibility == Visibility.Visible) ?? overlays.FirstOrDefault();
+        primaryWin?.Activate();
+        primaryWin?.Focus();
+
+        return tcs.Task;
+    }
+
+    private static BitmapSource CaptureMonitor(Rectangle bounds)
+    {
         using var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
@@ -69,20 +135,17 @@ public partial class CaptureOverlayWindow : Window
     private void Window_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == Key.Escape)
-        {
-            DialogResult = false;
-            Close();
-        }
+            Complete(null);
     }
 
     private void RootCanvas_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
-        DialogResult = false;
-        Close();
+        Complete(null);
     }
 
     private void RootCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        Activate();
         _isDragging = true;
         _startPoint = e.GetPosition(RootCanvas);
         _selectionRect = new Rect(_startPoint, new System.Windows.Size(0, 0));
@@ -110,8 +173,10 @@ public partial class CaptureOverlayWindow : Window
         RootCanvas.ReleaseMouseCapture();
         UpdateSelectionVisuals(e.GetPosition(RootCanvas));
 
-        if (_selectionRect.Width >= 4 && _selectionRect.Height >= 4 && RootCanvas.ActualWidth > 0 && RootCanvas.ActualHeight > 0)
+        if (_selectionRect.Width >= 4 && _selectionRect.Height >= 4 &&
+            RootCanvas.ActualWidth > 0 && RootCanvas.ActualHeight > 0)
         {
+            // Single-monitor window has uniform DPI, so ratio maps 1:1 to physical pixels
             double scaleX = _screenBitmap.PixelWidth / RootCanvas.ActualWidth;
             double scaleY = _screenBitmap.PixelHeight / RootCanvas.ActualHeight;
 
@@ -122,23 +187,31 @@ public partial class CaptureOverlayWindow : Window
 
             var cropped = new CroppedBitmap(_screenBitmap, new Int32Rect(px, py, pw, ph));
             cropped.Freeze();
-            CapturedBitmap = cropped;
-            DialogResult = true;
+            Complete(cropped);
         }
         else
         {
-            DialogResult = false;
+            Complete(null);
         }
+    }
 
-        Close();
+    private void Complete(BitmapSource? result)
+    {
+        if (_finished)
+            return;
+        _finished = true;
+        _onCompleted(result);
     }
 
     private void UpdateSelectionVisuals(System.Windows.Point current)
     {
-        double x = Math.Min(_startPoint.X, current.X);
-        double y = Math.Min(_startPoint.Y, current.Y);
-        double w = Math.Abs(current.X - _startPoint.X);
-        double h = Math.Abs(current.Y - _startPoint.Y);
+        double cx = Math.Clamp(current.X, 0, RootCanvas.ActualWidth);
+        double cy = Math.Clamp(current.Y, 0, RootCanvas.ActualHeight);
+
+        double x = Math.Min(_startPoint.X, cx);
+        double y = Math.Min(_startPoint.Y, cy);
+        double w = Math.Abs(cx - _startPoint.X);
+        double h = Math.Abs(cy - _startPoint.Y);
 
         _selectionRect = new Rect(x, y, w, h);
         SelectionRectGeom.Rect = _selectionRect;

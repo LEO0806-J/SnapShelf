@@ -4,9 +4,9 @@
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <Style x:Key="IconToggleButtonStyle" TargetType="ToggleButton">
-            <Setter Property="Background" Value="#FF2C3240" />
-            <Setter Property="Foreground" Value="#FFF0F4FA" />
-            <Setter Property="BorderBrush" Value="#FF454E62" />
+            <Setter Property="Background" Value="#FFFFFFFF" />
+            <Setter Property="Foreground" Value="#FF1F2430" />
+            <Setter Property="BorderBrush" Value="#FFD4DBE6" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="9,5" />
             <Setter Property="FontSize" Value="12" />
@@ -24,11 +24,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF394154" />
+                                <Setter TargetName="Bd" Property="Background" Value="#FFF0F4FA" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#FF2B7CD3" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF5BA3EE" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FF2B7CD3" />
                                 <Setter Property="Foreground" Value="#FFFFFFFF" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -38,9 +38,9 @@
         </Style>
 
         <Style x:Key="GlassButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#FF2C3240" />
-            <Setter Property="Foreground" Value="#FFF0F4FA" />
-            <Setter Property="BorderBrush" Value="#FF454E62" />
+            <Setter Property="Background" Value="#FFFFFFFF" />
+            <Setter Property="Foreground" Value="#FF1F2430" />
+            <Setter Property="BorderBrush" Value="#FFD4DBE6" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="9,5" />
             <Setter Property="FontSize" Value="12" />
@@ -58,10 +58,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF3C4558" />
+                                <Setter TargetName="Bd" Property="Background" Value="#FFF0F4FA" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF232833" />
+                                <Setter TargetName="Bd" Property="Background" Value="#FFE3E9F2" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -71,7 +71,7 @@
 
         <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource GlassButtonStyle}">
             <Setter Property="Background" Value="#FF2B7CD3" />
-            <Setter Property="BorderBrush" Value="#FF5BA3EE" />
+            <Setter Property="BorderBrush" Value="#FF2B7CD3" />
             <Setter Property="Foreground" Value="#FFFFFFFF" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Template">
@@ -113,7 +113,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#FFD13438" />
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFE85A5E" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#FFD13438" />
                                 <Setter Property="Foreground" Value="#FFFFFFFF" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">

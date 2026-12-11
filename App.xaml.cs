@@ -12,25 +12,39 @@ public partial class App : System.Windows.Application
     private const string RunValueName = "SnapShelf";
 
     private Mutex? _singleInstanceMutex;
+    private bool _ownsMutex;
     private Forms.NotifyIcon? _trayIcon;
     private MainWindow? _mainWindow;
+
+    public static App? Instance => Current as App;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        _singleInstanceMutex = new Mutex(true, "SnapShelf_SingleInstance_Mutex_v1", out bool createdNew);
-        if (!createdNew)
+        _singleInstanceMutex = new Mutex(true, "SnapShelf_SingleInstance_Mutex_v1", out _ownsMutex);
+        if (!_ownsMutex)
         {
             Shutdown();
             return;
         }
 
+        SetupTrayIcon();
+
         bool startSilent = e.Args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
         _mainWindow = new MainWindow(startSilent);
         _mainWindow.Show();
+    }
 
-        SetupTrayIcon();
+    public void ShowBalloonNotice(string title, string message)
+    {
+        if (_trayIcon == null)
+            return;
+
+        _trayIcon.BalloonTipTitle = title;
+        _trayIcon.BalloonTipText = message;
+        _trayIcon.BalloonTipIcon = Forms.ToolTipIcon.Warning;
+        _trayIcon.ShowBalloonTip(4000);
     }
 
     private void SetupTrayIcon()
@@ -55,7 +69,7 @@ public partial class App : System.Windows.Application
         _trayIcon = new Forms.NotifyIcon
         {
             Text = "SnapShelf - 截图悬浮收纳栏",
-            Icon = CreateTrayIcon(),
+            Icon = LoadTrayIcon(),
             ContextMenuStrip = menu,
             Visible = true
         };
@@ -78,9 +92,7 @@ public partial class App : System.Windows.Application
         {
             string? exePath = Environment.ProcessPath;
             if (!string.IsNullOrWhiteSpace(exePath))
-            {
                 key.SetValue(RunValueName, $"\"{exePath}\" --silent");
-            }
         }
         else
         {
@@ -88,8 +100,23 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private static Icon CreateTrayIcon()
+    private static Icon LoadTrayIcon()
     {
+        string? exePath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(exePath))
+        {
+            try
+            {
+                var extracted = Icon.ExtractAssociatedIcon(exePath);
+                if (extracted != null)
+                    return extracted;
+            }
+            catch
+            {
+                // Fall back to generated icon
+            }
+        }
+
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
         {
@@ -98,16 +125,33 @@ public partial class App : System.Windows.Application
             g.FillEllipse(bgBrush, 2, 2, 28, 28);
             using var pen = new Pen(Color.White, 2.5f);
             g.DrawRectangle(pen, 9, 10, 14, 12);
-            g.DrawLine(pen, 12, 16, 20, 16);
         }
 
-        return Icon.FromHandle(bmp.GetHicon());
+        IntPtr hIcon = bmp.GetHicon();
+        try
+        {
+            using var tempIcon = Icon.FromHandle(hIcon);
+            return (Icon)tempIcon.Clone();
+        }
+        finally
+        {
+            NativeMethods.DestroyIcon(hIcon);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _trayIcon?.Dispose();
-        _singleInstanceMutex?.ReleaseMutex();
+        if (_trayIcon != null)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
+
+        if (_ownsMutex)
+        {
+            _singleInstanceMutex?.ReleaseMutex();
+        }
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }

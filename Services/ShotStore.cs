@@ -13,6 +13,7 @@ public sealed class ShotStore
 
     public ObservableCollection<ShotItem> Items { get; } = new();
     public string? LastSuppressedHash { get; set; }
+    public string? ActiveDragFilePath { get; set; }
 
     public ShotStore()
     {
@@ -24,51 +25,78 @@ public sealed class ShotStore
         CleanupOldFiles();
     }
 
-    public ShotItem? AddBitmap(BitmapSource source, bool checkSuppressed = false)
+    public async Task<ShotItem?> AddBitmapAsync(BitmapSource source, bool checkSuppressed = false)
     {
-        byte[] pngBytes = EncodePng(source);
-        string hash = Convert.ToHexString(SHA256.HashData(pngBytes));
+        // Ensure the BitmapSource is frozen before handing off to a background thread
+        BitmapSource frozenSource = source.IsFrozen ? source : (BitmapSource)source.GetAsFrozen();
+        int pixelWidth = frozenSource.PixelWidth;
+        int pixelHeight = frozenSource.PixelHeight;
+        string? suppressed = checkSuppressed ? LastSuppressedHash : null;
+        string? latestHash = Items.Count > 0 ? Items[^1].ContentHash : null;
 
-        if (checkSuppressed && string.Equals(hash, LastSuppressedHash, StringComparison.Ordinal))
+        var prepared = await Task.Run(() =>
+        {
+            byte[] pngBytes = EncodePng(frozenSource);
+            string hash = Convert.ToHexString(SHA256.HashData(pngBytes));
+
+            if (checkSuppressed && string.Equals(hash, suppressed, StringComparison.Ordinal))
+                return (Suppressed: true, Item: (ShotItem?)null);
+
+            if (string.Equals(latestHash, hash, StringComparison.Ordinal))
+                return (Suppressed: false, Item: (ShotItem?)null);
+
+            string fileName = $"shot_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid().ToString("N")[..8]}.png";
+            string filePath = Path.Combine(_storageDir, fileName);
+            File.WriteAllBytes(filePath, pngBytes);
+
+            var thumb = CreateThumbnail(pngBytes, 440);
+            var item = new ShotItem
+            {
+                FilePath = filePath,
+                ContentHash = hash,
+                Thumbnail = thumb,
+                PixelWidth = pixelWidth,
+                PixelHeight = pixelHeight,
+                CapturedAt = DateTime.Now
+            };
+            return (Suppressed: false, Item: (ShotItem?)item);
+        });
+
+        if (prepared.Suppressed)
         {
             LastSuppressedHash = null;
             return null;
         }
 
-        // Avoid duplicate if the exact same image is already the most recent item
-        if (Items.Count > 0 && string.Equals(Items[^1].ContentHash, hash, StringComparison.Ordinal))
+        if (prepared.Item == null)
+            return null;
+
+        // Re-check consecutive duplicate on UI thread in case two captures raced
+        if (Items.Count > 0 && string.Equals(Items[^1].ContentHash, prepared.Item.ContentHash, StringComparison.Ordinal))
         {
+            TryDeleteFile(prepared.Item.FilePath);
             return null;
         }
 
-        string fileName = $"shot_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid().ToString("N")[..4]}.png";
-        string filePath = Path.Combine(_storageDir, fileName);
-        File.WriteAllBytes(filePath, pngBytes);
-
-        var thumb = CreateThumbnail(pngBytes, 440);
-        var item = new ShotItem
-        {
-            FilePath = filePath,
-            ContentHash = hash,
-            Thumbnail = thumb,
-            PixelWidth = source.PixelWidth,
-            PixelHeight = source.PixelHeight,
-            CapturedAt = DateTime.Now
-        };
-
-        Items.Add(item);
+        Items.Add(prepared.Item);
 
         while (Items.Count > MaxItems)
         {
-            RemoveItem(Items[0]);
+            var oldest = Items.FirstOrDefault(i => !string.Equals(i.FilePath, ActiveDragFilePath, StringComparison.Ordinal));
+            if (oldest == null)
+                break;
+            RemoveItem(oldest);
         }
 
         Reindex();
-        return item;
+        return prepared.Item;
     }
 
     public void RemoveItem(ShotItem item)
     {
+        if (string.Equals(item.FilePath, ActiveDragFilePath, StringComparison.Ordinal))
+            return;
+
         if (Items.Remove(item))
         {
             TryDeleteFile(item.FilePath);
@@ -78,12 +106,17 @@ public sealed class ShotStore
 
     public void Clear()
     {
-        var paths = Items.Select(i => i.FilePath).ToList();
-        Items.Clear();
-        foreach (var path in paths)
+        var removable = Items
+            .Where(i => !string.Equals(i.FilePath, ActiveDragFilePath, StringComparison.Ordinal))
+            .ToList();
+
+        foreach (var item in removable)
         {
-            TryDeleteFile(path);
+            Items.Remove(item);
+            TryDeleteFile(item.FilePath);
         }
+
+        Reindex();
     }
 
     public BitmapImage? LoadFullImage(ShotItem item)
@@ -103,9 +136,7 @@ public sealed class ShotStore
     private void Reindex()
     {
         for (int i = 0; i < Items.Count; i++)
-        {
             Items[i].Index = i + 1;
-        }
     }
 
     private static byte[] EncodePng(BitmapSource source)
@@ -135,9 +166,7 @@ public sealed class ShotStore
         try
         {
             foreach (var file in Directory.EnumerateFiles(_storageDir, "shot_*.png"))
-            {
                 TryDeleteFile(file);
-            }
         }
         catch
         {

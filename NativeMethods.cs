@@ -18,6 +18,10 @@ internal static class NativeMethods
     private const int DWMWCP_ROUND = 2;
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT
     {
@@ -78,6 +82,15 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
 
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DestroyIcon(IntPtr hIcon);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
@@ -86,14 +99,10 @@ internal static class NativeMethods
 
     public static void ConfigureShelfWindow(IntPtr hwnd)
     {
-        // Hide from Alt+Tab
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_TOOLWINDOW);
-
-        // Exclude from all screen captures (Snipping Tool, WeChat, etc.)
         SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 
-        // Win11 rounded corners + frosted blur behind background only
         int corner = DWMWCP_ROUND;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref corner, sizeof(int));
 
@@ -110,6 +119,11 @@ internal static class NativeMethods
         {
             Marshal.FreeHGlobal(ptr);
         }
+    }
+
+    public static void PositionWindowPhysical(IntPtr hwnd, int x, int y, int width, int height)
+    {
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
     public static bool IsSystemSnippingActive()
