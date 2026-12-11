@@ -22,19 +22,28 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Build & Publish Single-File
+      - name: Publish Lightweight (Framework-Dependent)
         run: |
-          dotnet publish SnapShelf.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish
+          dotnet publish SnapShelf.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish/lite
 
-      - name: Upload Artifact
+      - name: Publish Standalone (Self-Contained with .NET 8)
+        run: |
+          dotnet publish SnapShelf.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish/standalone
+          Rename-Item publish/standalone/SnapShelf.exe SnapShelf-standalone.exe
+
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: SnapShelf-win-x64
-          path: publish/SnapShelf.exe
+          path: |
+            publish/lite/SnapShelf.exe
+            publish/standalone/SnapShelf-standalone.exe
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: publish/SnapShelf.exe
+          files: |
+            publish/lite/SnapShelf.exe
+            publish/standalone/SnapShelf-standalone.exe

@@ -40,9 +40,10 @@ Capture multiple screenshots in one app, then drag and drop them directly into a
 ## 🚀 快速开始 / Getting Started
 
 ### 直接下载使用
-1. 前往本仓库右侧的 **[Releases](https://github.com/LEO0806-J/SnapShelf/releases)** 页面下载最新的 `SnapShelf.exe`。
-2. 确保系统已安装 [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0)（Windows 11 常见已预装或运行一次按提示安装即可）。
-3. 双击 `SnapShelf.exe` 即可运行。
+前往本仓库右侧的 **[Releases](https://github.com/LEO0806-J/SnapShelf/releases)** 页面，按需选择任意一个单文件版本下载并双击运行：
+
+- **`SnapShelf-standalone.exe`**（**推荐，一键即用**）：内置 .NET 8 运行时，无需安装任何运行环境，任何 Windows 10/11 电脑下载直接双击运行。
+- **`SnapShelf.exe`**（**极简轻量版，~240 KB**）：体积超小，适合已安装 [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) 的电脑。
 
 ### 从源码编译 / Build from Source
 需要 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)（Windows 10/11）：
