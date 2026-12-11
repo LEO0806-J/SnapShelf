@@ -3,10 +3,25 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
+        <!-- Dynamic theme brushes (updated live by ThemeManager) -->
+        <SolidColorBrush x:Key="ShelfBgBrush" Color="#B8F6F8FC" />
+        <SolidColorBrush x:Key="ShelfBorderBrush" Color="#CCFFFFFF" />
+        <SolidColorBrush x:Key="CardBgBrush" Color="#FFFFFFFF" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="#FFDCE2EC" />
+        <SolidColorBrush x:Key="ThumbBgBrush" Color="#FFF2F4F8" />
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FF1A1D24" />
+        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FF3B4354" />
+        <SolidColorBrush x:Key="TextMutedBrush" Color="#FF6E788C" />
+        <SolidColorBrush x:Key="BtnBgBrush" Color="#FFFFFFFF" />
+        <SolidColorBrush x:Key="BtnHoverBrush" Color="#FFF0F4FA" />
+        <SolidColorBrush x:Key="BtnPressedBrush" Color="#FFE3E9F2" />
+        <SolidColorBrush x:Key="BtnBorderBrush" Color="#FFD4DBE6" />
+        <SolidColorBrush x:Key="BtnTextBrush" Color="#FF1F2430" />
+
         <Style x:Key="IconToggleButtonStyle" TargetType="ToggleButton">
-            <Setter Property="Background" Value="#FFFFFFFF" />
-            <Setter Property="Foreground" Value="#FF1F2430" />
-            <Setter Property="BorderBrush" Value="#FFD4DBE6" />
+            <Setter Property="Background" Value="{DynamicResource BtnBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource BtnTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BtnBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="9,5" />
             <Setter Property="FontSize" Value="12" />
@@ -24,7 +39,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FFF0F4FA" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BtnHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#FF2B7CD3" />
@@ -38,9 +53,9 @@
         </Style>
 
         <Style x:Key="GlassButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#FFFFFFFF" />
-            <Setter Property="Foreground" Value="#FF1F2430" />
-            <Setter Property="BorderBrush" Value="#FFD4DBE6" />
+            <Setter Property="Background" Value="{DynamicResource BtnBgBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource BtnTextBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BtnBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="9,5" />
             <Setter Property="FontSize" Value="12" />
@@ -58,10 +73,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FFF0F4FA" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BtnHoverBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FFE3E9F2" />
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BtnPressedBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

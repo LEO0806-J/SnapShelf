@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Threading;
 using System.Windows;
 using Microsoft.Win32;
+using SnapShelf.Services;
 using Forms = System.Windows.Forms;
 
 namespace SnapShelf;
@@ -15,6 +16,11 @@ public partial class App : System.Windows.Application
     private bool _ownsMutex;
     private Forms.NotifyIcon? _trayIcon;
     private MainWindow? _mainWindow;
+    private ThemePreference _themePreference = ThemePreference.System;
+
+    private Forms.ToolStripMenuItem? _themeSystemItem;
+    private Forms.ToolStripMenuItem? _themeLightItem;
+    private Forms.ToolStripMenuItem? _themeDarkItem;
 
     public static App? Instance => Current as App;
 
@@ -29,11 +35,38 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        _themePreference = ThemeManager.LoadPreference();
+        ThemeManager.ApplyTheme(_themePreference);
+        SystemEvents.UserPreferenceChanged += SystemEvents_UserPreferenceChanged;
+
         SetupTrayIcon();
 
         bool startSilent = e.Args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
         _mainWindow = new MainWindow(startSilent);
         _mainWindow.Show();
+    }
+
+    private void SystemEvents_UserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category == UserPreferenceCategory.General && _themePreference == ThemePreference.System)
+        {
+            Dispatcher.BeginInvoke(() => ThemeManager.ApplyTheme(_themePreference));
+        }
+    }
+
+    private void SetThemePreference(ThemePreference preference)
+    {
+        _themePreference = preference;
+        ThemeManager.SavePreference(preference);
+        ThemeManager.ApplyTheme(preference);
+        UpdateThemeMenuChecks();
+    }
+
+    private void UpdateThemeMenuChecks()
+    {
+        if (_themeSystemItem != null) _themeSystemItem.Checked = _themePreference == ThemePreference.System;
+        if (_themeLightItem != null) _themeLightItem.Checked = _themePreference == ThemePreference.Light;
+        if (_themeDarkItem != null) _themeDarkItem.Checked = _themePreference == ThemePreference.Dark;
     }
 
     public void ShowBalloonNotice(string title, string message)
@@ -54,6 +87,14 @@ public partial class App : System.Windows.Application
         menu.Items.Add("框选截图 (Ctrl+Shift+A)", null, (_, _) => _mainWindow?.TriggerRegionCapture());
         menu.Items.Add("清空所有截图", null, (_, _) => _mainWindow?.ClearAllShots());
         menu.Items.Add(new Forms.ToolStripSeparator());
+
+        var themeMenu = new Forms.ToolStripMenuItem("外观主题");
+        _themeSystemItem = new Forms.ToolStripMenuItem("跟随系统", null, (_, _) => SetThemePreference(ThemePreference.System));
+        _themeLightItem = new Forms.ToolStripMenuItem("浅色模式", null, (_, _) => SetThemePreference(ThemePreference.Light));
+        _themeDarkItem = new Forms.ToolStripMenuItem("深色模式", null, (_, _) => SetThemePreference(ThemePreference.Dark));
+        themeMenu.DropDownItems.AddRange(new Forms.ToolStripItem[] { _themeSystemItem, _themeLightItem, _themeDarkItem });
+        UpdateThemeMenuChecks();
+        menu.Items.Add(themeMenu);
 
         var autoStartItem = new Forms.ToolStripMenuItem("开机自启")
         {
@@ -141,6 +182,8 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        SystemEvents.UserPreferenceChanged -= SystemEvents_UserPreferenceChanged;
+
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
@@ -149,9 +192,7 @@ public partial class App : System.Windows.Application
         }
 
         if (_ownsMutex)
-        {
             _singleInstanceMutex?.ReleaseMutex();
-        }
         _singleInstanceMutex?.Dispose();
         base.OnExit(e);
     }

@@ -10,11 +10,11 @@
         Background="Transparent"
         FontFamily="Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI">
 
-    <!-- Light translucent frosted-glass backdrop on the outer container only -->
+    <!-- Translucent frosted-glass backdrop on outer container only; auto-adapts to Light/Dark theme -->
     <Border x:Name="ExpandedPanel"
             HorizontalAlignment="Left"
-            Background="#B8F6F8FC"
-            BorderBrush="#CCFFFFFF"
+            Background="{DynamicResource ShelfBgBrush}"
+            BorderBrush="{DynamicResource ShelfBorderBrush}"
             BorderThickness="1"
             CornerRadius="10"
             SnapsToDevicePixels="True">
@@ -35,7 +35,7 @@
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="SnapShelf"
-                               Foreground="#FF1A1D24"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
                                FontSize="16"
                                FontWeight="SemiBold"
                                VerticalAlignment="Center" />
@@ -107,10 +107,10 @@
                     <ItemsControl x:Name="ShotItemsControl">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <!-- Solid white card so images & text stay 100% sharp over frosted glass -->
+                                <!-- Solid opaque card so images & text stay 100% sharp over frosted glass -->
                                 <Border x:Name="CardBorder"
-                                        Background="#FFFFFFFF"
-                                        BorderBrush="#FFDCE2EC"
+                                        Background="{DynamicResource CardBgBrush}"
+                                        BorderBrush="{DynamicResource CardBorderBrush}"
                                         BorderThickness="1"
                                         CornerRadius="10"
                                         Margin="0,0,0,10"
@@ -128,7 +128,7 @@
 
                                         <Border Grid.Row="0"
                                                 CornerRadius="6"
-                                                Background="#FFF2F4F8"
+                                                Background="{DynamicResource ThumbBgBrush}"
                                                 ClipToBounds="True"
                                                 MaxHeight="185">
                                             <Image Source="{Binding Thumbnail}"
@@ -155,12 +155,12 @@
 
                                         <Grid Grid.Row="1" Margin="2,7,2,0">
                                             <TextBlock Text="{Binding MetaText}"
-                                                       Foreground="#FF3B4354"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
                                                        FontSize="11"
                                                        VerticalAlignment="Center" />
                                             <TextBlock Text="拖出 / 单击复制"
                                                        HorizontalAlignment="Right"
-                                                       Foreground="#FF7A8599"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
                                                        FontSize="10.5"
                                                        VerticalAlignment="Center" />
                                         </Grid>
@@ -178,12 +178,12 @@
                             Margin="16"
                             IsHitTestVisible="False">
                     <TextBlock Text="还没有暂存截图"
-                               Foreground="#FF1F2430"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
                                FontSize="14"
                                FontWeight="SemiBold"
                                HorizontalAlignment="Center" />
                     <TextBlock Text="按 PrtSc 截图或 Ctrl+Shift+A 框选&#x0a;截完的图会从上到下排列在这里&#x0a;按住图片直接拖到其他应用即可使用"
-                               Foreground="#FF4A5365"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
                                FontSize="12"
                                TextAlignment="Center"
                                LineHeight="20"
@@ -195,7 +195,7 @@
             <Grid Grid.Row="3" Margin="2,8,2,0">
                 <TextBlock x:Name="StatusText"
                            Text="按住缩略图直接拖入其他应用  ·  单击复制"
-                           Foreground="#FF4A5365"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
                            FontSize="11"
                            TextTrimming="CharacterEllipsis" />
             </Grid>
